@@ -28,6 +28,7 @@ import { BrandingModal } from '../components/branding/BrandingModal.tsx';
 import { TrackingConfigModal, type TrackingConfigData } from '../components/tracking/TrackingConfigModal.tsx';
 import { WinLossAlertsModal } from '../components/tracking/WinLossAlertsModal.tsx';
 import { KeywordsView } from '../components/keywords/KeywordsView.tsx';
+import { KeywordDiscoveryModal } from '../components/keywords/KeywordDiscoveryModal.tsx';
 import type { RankingDelta, TrackingFrequency, KeywordDelta } from '../lib/types.ts';
 import { useBranding } from '../lib/context/BrandingContext.tsx';
 
@@ -168,6 +169,7 @@ export default function DashboardPage() {
   // Tracking & Win/Loss Volatility Alerts State
   const [isTrackingModalOpen, setIsTrackingModalOpen] = useState<boolean>(false);
   const [isAlertsModalOpen, setIsAlertsModalOpen] = useState<boolean>(false);
+  const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState<boolean>(false);
   const [trackingTargetBusiness, setTrackingTargetBusiness] = useState<{
     id: string;
     name: string;
@@ -378,6 +380,13 @@ export default function DashboardPage() {
     delete newCache[targetKey];
     setKeywordCache(newCache);
 
+    // Clean up deltas for deleted keyword
+    setActiveBusinessKeywordDeltas((prev) => {
+      const updated = { ...prev };
+      delete updated[targetKey];
+      return updated;
+    });
+
     // If the deleted keyword was currently selected, automatically set the active keyword
     // to the first remaining keyword in the list and reload its cached grid/metrics
     if (selectedKeyword.toLowerCase() === targetKeyword.toLowerCase()) {
@@ -393,6 +402,59 @@ export default function DashboardPage() {
         nextEntry.summary.nodes.find((n) => n.isCenter) || nextEntry.summary.nodes[0] || null
       );
       setAuditOutput(nextEntry.audit);
+    }
+  };
+
+  // Edit / Rename an existing keyword dynamically
+  const handleEditKeyword = (oldKeyword: string, newKeyword: string) => {
+    const trimmed = newKeyword.trim();
+    if (!trimmed || trimmed.toLowerCase() === oldKeyword.toLowerCase()) return;
+
+    const oldKey = Object.keys(keywordCache).find((k) => k.toLowerCase() === oldKeyword.toLowerCase()) || oldKeyword;
+
+    // Generate fresh grid scan for the renamed keyword
+    const newEntry = buildKeywordGridScan({
+      businessName,
+      keyword: trimmed,
+      center: { lat: centerLat, lng: centerLng },
+      gridSize,
+      distanceStep,
+      unit,
+      mode: scanMode,
+    });
+
+    const newCache: Record<string, KeywordScanEntry> = {};
+    for (const [k, v] of Object.entries(keywordCache)) {
+      if (k === oldKey) {
+        newCache[trimmed] = newEntry;
+      } else {
+        newCache[k] = v;
+      }
+    }
+    setKeywordCache(newCache);
+
+    // Rename entry in keyword deltas
+    setActiveBusinessKeywordDeltas((prev) => {
+      const updated = { ...prev };
+      if (updated[oldKey]) {
+        updated[trimmed] = {
+          ...updated[oldKey],
+          keyword: trimmed,
+        };
+        delete updated[oldKey];
+      }
+      return updated;
+    });
+
+    if (selectedKeyword.toLowerCase() === oldKeyword.toLowerCase()) {
+      setSelectedKeyword(trimmed);
+      setKeyword(trimmed);
+      setCategory(trimmed);
+      setScanSummary(newEntry.summary);
+      setSelectedNode(
+        newEntry.summary.nodes.find((n) => n.isCenter) || newEntry.summary.nodes[0] || null
+      );
+      setAuditOutput(newEntry.audit);
     }
   };
 
@@ -434,8 +496,9 @@ export default function DashboardPage() {
           setBusinessName(targetBiz.name);
           setBusinessAddress(targetBiz.address);
           setCategory(targetBiz.category);
-          setKeyword(targetBiz.keyword || targetBiz.category);
-          setSelectedKeyword(targetBiz.keyword || targetBiz.category);
+          const initialKw = targetBiz.keyword || targetBiz.category;
+          setKeyword(initialKw);
+          setSelectedKeyword(initialKw);
           setCenterLat(targetBiz.lat);
           setCenterLng(targetBiz.lng);
           if (targetBiz.placeId) setTargetPlaceId(targetBiz.placeId);
@@ -451,6 +514,27 @@ export default function DashboardPage() {
           }
           if (targetBiz.keywordDeltas) {
             setActiveBusinessKeywordDeltas(targetBiz.keywordDeltas);
+          }
+
+          // Build trade-matched keyword cache for this business
+          const targetCache = buildInitialKeywordScanCache({
+            businessName: targetBiz.name,
+            category: targetBiz.category,
+            initialKeyword: initialKw,
+            center: { lat: targetBiz.lat, lng: targetBiz.lng },
+            gridSize: 5,
+            distanceStep: 1.0,
+            unit: 'km',
+            mode: scanMode,
+          });
+          setKeywordCache(targetCache);
+          const activeEntry = targetCache[initialKw] || Object.values(targetCache)[0];
+          if (activeEntry) {
+            setScanSummary(activeEntry.summary);
+            setSelectedNode(
+              activeEntry.summary.nodes.find((n: any) => n.isCenter) || activeEntry.summary.nodes[0] || null
+            );
+            if (activeEntry.audit) setAuditOutput(activeEntry.audit);
           }
 
           // Fetch unread alerts count
@@ -1044,6 +1128,8 @@ export default function DashboardPage() {
 
     const freshCache = buildInitialKeywordScanCache({
       businessName: item.name,
+      category: item.category,
+      initialKeyword: item.keyword || item.category,
       center: { lat: item.lat, lng: item.lng },
       gridSize,
       distanceStep,
@@ -1135,6 +1221,8 @@ export default function DashboardPage() {
         // Rebuild initial keyword cache for the next business
         const freshCache = buildInitialKeywordScanCache({
           businessName: next.name,
+          category: next.category,
+          initialKeyword: next.keyword || next.category,
           center: { lat: next.lat, lng: next.lng },
           gridSize,
           distanceStep,
@@ -1348,6 +1436,7 @@ export default function DashboardPage() {
                     {/* Step 4: Dedicated Metrics Column Table on Keywords Tab */}
                     <KeywordsView
                       businessName={businessName}
+                      category={category}
                       keywords={keywordsList}
                       keywordDeltas={activeBusinessKeywordDeltas}
                       trackingFrequency={activeTrackingConfig?.frequency || 'weekly'}
@@ -1366,6 +1455,10 @@ export default function DashboardPage() {
                         setIsTrackingModalOpen(true);
                       }}
                       onOpenAddKeyword={() => setIsNewScanOpen(true)}
+                      onOpenDiscovery={() => setIsDiscoveryModalOpen(true)}
+                      onDeleteKeyword={handleDeleteKeyword}
+                      onEditKeyword={handleEditKeyword}
+                      onAddKeyword={handleAddKeyword}
                     />
                   </div>
                 )}
@@ -1551,6 +1644,8 @@ export default function DashboardPage() {
 
                 const freshCache = buildInitialKeywordScanCache({
                   businessName: target.name,
+                  category: (target as any).category || target.keyword,
+                  initialKeyword: target.keyword,
                   center: { lat: target.lat, lng: target.lng },
                   gridSize,
                   distanceStep,
@@ -1831,6 +1926,20 @@ export default function DashboardPage() {
           businessId={activeBusinessId}
           businessName={businessName}
           onAlertsCountChange={(count) => setUnreadAlertsCount(count)}
+        />
+
+        {/* Global Keyword Discovery Modal */}
+        <KeywordDiscoveryModal
+          isOpen={isDiscoveryModalOpen}
+          onClose={() => setIsDiscoveryModalOpen(false)}
+          businessName={businessName}
+          category={category}
+          city={businessAddress}
+          existingKeywords={keywordsList.map((k) => k.keyword)}
+          onAddAndScanKeyword={(kw) => {
+            handleAddKeyword(kw);
+            setIsDiscoveryModalOpen(false);
+          }}
         />
 
         {/* Footer */}

@@ -243,6 +243,136 @@ export function buildKeywordGridScan(params: {
 }
 
 /**
+ * Intelligently generates trade-relevant keywords matching a business profile
+ */
+export function inferTradeKeywords(businessName: string, category?: string, initialKeyword?: string): string[] {
+  const combined = `${businessName} ${category || ''} ${initialKeyword || ''}`.toLowerCase();
+
+  // 1. Phone / Device / Gadget Repair
+  if (
+    combined.includes('phone') ||
+    combined.includes('gadget') ||
+    combined.includes('screen') ||
+    combined.includes('iphone') ||
+    combined.includes('ipad') ||
+    combined.includes('device') ||
+    (combined.includes('repair') && (combined.includes('mobile') || combined.includes('electronic')))
+  ) {
+    const list = ['Phone Repair', 'iPhone Screen Repair', 'Mobile Phone Repair', 'iPad & Tablet Repair'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 2. Hair Salon / Beauty / Barber
+  if (
+    combined.includes('hair') ||
+    combined.includes('salon') ||
+    combined.includes('barber') ||
+    combined.includes('colour') ||
+    combined.includes('color') ||
+    combined.includes('stylist')
+  ) {
+    const list = ['Hair Salon', 'Haircuts & Styling', 'Hair Colouring', 'Balayage Specialist'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 3. Chiropractic / Spine / Wellness / Physio
+  if (
+    combined.includes('spine') ||
+    combined.includes('chiropract') ||
+    combined.includes('wellness') ||
+    combined.includes('physio') ||
+    combined.includes('back pain')
+  ) {
+    const list = ['Chiropractor', 'Spine & Wellness Clinic', 'Back Pain Treatment', 'Neck Pain Relief'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 4. Dentist / Dental
+  if (combined.includes('dent') || combined.includes('orthodont') || combined.includes('teeth')) {
+    const list = ['Emergency Dentist', 'Cosmetic Dentistry', 'Teeth Whitening', 'Dental Implants'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 5. Electrician / Electrical
+  if (combined.includes('electric') || combined.includes('wiring') || combined.includes('lighting')) {
+    const list = ['Licensed Electrician', 'Emergency Electrician', 'Electrical Rewiring', 'EV Charger Installation'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 6. Roofing
+  if (combined.includes('roof') || combined.includes('shingle') || combined.includes('gutter')) {
+    const list = ['Roof Replacement & Repair', 'Emergency Roof Leak', 'Roof Inspection', 'Gutter Installation'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 7. HVAC / Air Conditioning / Heating
+  if (combined.includes('hvac') || combined.includes('air condition') || combined.includes('heating') || combined.includes('furnace')) {
+    const list = ['HVAC Repair & Installation', 'Emergency AC Repair', 'Furnace Replacement', 'Heat Pump Service'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 8. Auto Repair / Mechanic
+  if (combined.includes('auto') || combined.includes('mechanic') || combined.includes('brake') || combined.includes('transmission')) {
+    const list = ['Auto Repair Specialist', 'Brake Repair & Service', 'Car Engine Diagnostics', 'Oil Change & Tune-up'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 9. Plumbing (default for plumbing businesses)
+  if (combined.includes('plumb') || combined.includes('drain') || combined.includes('pipe') || combined.includes('water heater') || combined.includes('rooter')) {
+    const list = ['Emergency Plumber', '24/7 Drain Cleaning', 'Water Heater Repair', 'Leak Detection'];
+    if (initialKeyword && !list.includes(initialKeyword)) {
+      return [initialKeyword, ...list.slice(0, 3)];
+    }
+    return list;
+  }
+
+  // 10. General / Custom Fallback
+  if (initialKeyword && initialKeyword.trim()) {
+    return [
+      initialKeyword.trim(),
+      `${initialKeyword.trim()} Near Me`,
+      `Best ${initialKeyword.trim()}`,
+      `Emergency ${initialKeyword.trim()}`,
+    ];
+  }
+
+  if (category && category.trim()) {
+    return [
+      category.trim(),
+      `${category.trim()} Service`,
+      `${category.trim()} Near Me`,
+      `Local ${category.trim()}`,
+    ];
+  }
+
+  return ['Local Service Specialist', 'Emergency Service Contractor', 'Licensed Contractor'];
+}
+
+/**
  * Generates the full initial dictionary of cached keyword scans for a business.
  */
 export function buildInitialKeywordScanCache(params: {
@@ -252,8 +382,14 @@ export function buildInitialKeywordScanCache(params: {
   distanceStep?: number;
   unit?: DistanceUnit;
   mode?: SerpScanMode;
+  category?: string;
+  initialKeyword?: string;
+  customKeywords?: string[];
 }): Record<string, KeywordScanEntry> {
-  const initialKeywords = ['Emergency Plumber', '24/7 Drain Cleaning', 'Water Heater Repair'];
+  const initialKeywords = params.customKeywords && params.customKeywords.length > 0
+    ? params.customKeywords
+    : inferTradeKeywords(params.businessName, params.category, params.initialKeyword);
+
   const cache: Record<string, KeywordScanEntry> = {};
 
   for (const kw of initialKeywords) {
