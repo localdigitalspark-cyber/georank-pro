@@ -136,6 +136,16 @@ export async function fetchDataForSeoLivePin(
   const json = await response.json();
 
   if (json.status_code && json.status_code !== 20000) {
+    // Status 40102 = "No Search Results." This is not an error; it means Google Maps found 0 businesses for this pin
+    if (json.status_code === 40102 || json.status_message?.toLowerCase().includes('no search results')) {
+      return {
+        items: [],
+        checkUrl: undefined,
+        taskId: undefined,
+        rawItemsCount: 0,
+        rawCompetitors: [],
+      };
+    }
     throw new Error(`DataForSEO API error (${json.status_code}): ${json.status_message || 'Request rejected'}`);
   }
 
@@ -146,6 +156,16 @@ export async function fetchDataForSeoLivePin(
   }
 
   if (task.status_code && task.status_code !== 20000) {
+    // Status 40102 = "No Search Results." This is not an error; it means Google Maps found 0 businesses for this pin
+    if (task.status_code === 40102 || task.status_message?.toLowerCase().includes('no search results')) {
+      return {
+        items: [],
+        checkUrl: task.check_url || task.result?.[0]?.check_url,
+        taskId: task.id,
+        rawItemsCount: 0,
+        rawCompetitors: [],
+      };
+    }
     throw new Error(`DataForSEO task failed (${task.status_code}): ${task.status_message || 'Task processing error'}`);
   }
 

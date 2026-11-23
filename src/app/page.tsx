@@ -726,13 +726,20 @@ export default function DashboardPage() {
           }),
         });
 
-        if (!response.ok) {
-          throw new Error(`Live scan API returned HTTP ${response.status}`);
+        let resJson: any = null;
+        try {
+          resJson = await response.json();
+        } catch {
+          // not json
         }
 
-        const resJson = await response.json();
-        if (!resJson.success || !resJson.data) {
-          throw new Error(resJson.error || 'Live scan failed');
+        if (!response.ok) {
+          const detail = resJson?.error || `Live scan API returned HTTP ${response.status}`;
+          throw new Error(detail);
+        }
+
+        if (!resJson || !resJson.success || !resJson.data) {
+          throw new Error(resJson?.error || 'Live scan failed');
         }
 
         setScanProgress(80);

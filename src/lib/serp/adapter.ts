@@ -345,18 +345,36 @@ export async function scanGridNode(
 
   if (options.mode === 'live') {
     // FAIL LOUDLY: Never silently fallback to mock data when user requested Live SERP!
-    const liveResult = await fetchDataForSeoLivePin(
-      point.lat,
-      point.lng,
-      options.keyword,
-      {
-        login: options.dataForSeoLogin,
-        password: options.dataForSeoPassword,
+    try {
+      const liveResult = await fetchDataForSeoLivePin(
+        point.lat,
+        point.lng,
+        options.keyword,
+        {
+          login: options.dataForSeoLogin,
+          password: options.dataForSeoPassword,
+        }
+      );
+      serpItems = liveResult.items;
+      nodeCheckUrl = liveResult.checkUrl;
+      nodeTaskId = liveResult.taskId;
+    } catch (err: any) {
+      const msg = (err?.message || '').toLowerCase();
+      // If credentials missing or account out of credits, rethrow so caller stops and notifies user
+      if (
+        msg.includes('credentials missing') ||
+        msg.includes('unauthorized') ||
+        msg.includes('40100') ||
+        msg.includes('40201') ||
+        msg.includes('out of credits') ||
+        msg.includes('not configured')
+      ) {
+        throw err;
       }
-    );
-    serpItems = liveResult.items;
-    nodeCheckUrl = liveResult.checkUrl;
-    nodeTaskId = liveResult.taskId;
+      // If it's "no search results" or a single edge pin transient failure, record empty SERP (unranked) instead of crashing the whole grid
+      console.warn(`[Live Scan] Node (${point.lat}, ${point.lng}) returned no SERP items or encountered node error:`, err?.message);
+      serpItems = [];
+    }
   } else {
     serpItems = generateMockSerpItemsForNode(options.target, point, options.keyword);
   }
