@@ -1708,6 +1708,9 @@ export default function DashboardPage() {
             <PitchPackView
               audit={auditOutput}
               scanSummary={scanSummary}
+              businessName={businessName}
+              category={category}
+              city={businessAddress}
               onRegenerateAudit={() => scanSummary && runAudit(scanSummary)}
               isRegenerating={isGeneratingAudit}
               onOpenClientReport={handleOpenShareReport}

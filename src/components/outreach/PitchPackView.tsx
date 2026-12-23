@@ -1,18 +1,23 @@
 /**
- * GeoRank Pro - Internal Agency Pitch Pack & Cold Outreach Studio
+ * GeoRank Pro - One-Click Magic Pitch Pack Builder & Outreach Studio
  * Path: /src/components/outreach/PitchPackView.tsx
  *
- * Dedicated INTERNAL agency prospecting view:
- * - 1-Click copyable personalized cold outreach email hook
- * - 30-Second voicemail & SMS follow-up scripts
- * - Live objection handling talking points for agency sales calls
- * - One-click preview of the public client-facing audit deck
+ * Combines:
+ * 1. 1-Click Magic Pitch Pack Builder (generates & saves a client-ready proposal URL)
+ * 2. Live Business Audit Report Snapshot & Competitor Breakdown
+ * 3. "What We Do" (4 Local Growth Pillars) & "What You Get" (Deliverables + 90-Day Roadmap)
+ * 4. Copyable Cold Email, SMS/Voicemail & Sales Call Objection Scripts
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useBranding } from '../../lib/context/BrandingContext.tsx';
 import type { LocalSeoAuditOutput } from '../../lib/ai/audit-generator.ts';
 import type { GridScanSummary } from '../../lib/serp/adapter.ts';
+import {
+  buildMagicPitchPack,
+  formatPitchPackAsMarkdown,
+  type MagicPitchPack,
+} from '../../lib/pitch/magic-pitch-builder.ts';
 import {
   Mail,
   Copy,
@@ -28,11 +33,22 @@ import {
   FileText,
   Printer,
   Compass,
+  Wand2,
+  CheckCircle2,
+  Layers,
+  Calendar,
+  ArrowRight,
+  Share2,
+  Loader2,
+  Award,
 } from 'lucide-react';
 
 export interface PitchPackViewProps {
   audit?: Partial<LocalSeoAuditOutput> | null;
   scanSummary?: Partial<GridScanSummary> | null;
+  businessName?: string;
+  category?: string;
+  city?: string;
   onRegenerateAudit?: () => void;
   isRegenerating?: boolean;
   onOpenClientReport?: () => void;
@@ -65,12 +81,19 @@ const DEFAULT_AUDIT: LocalSeoAuditOutput = {
 export const PitchPackView: React.FC<PitchPackViewProps> = ({
   audit: propAudit,
   scanSummary,
+  businessName: propBusinessName,
+  category: propCategory,
+  city: propCity,
   onRegenerateAudit,
   isRegenerating = false,
   onOpenClientReport,
 }) => {
   const { branding } = useBranding();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'magic-pack' | 'scripts'>('magic-pack');
+  const [isBuilding, setIsBuilding] = useState(false);
+  const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+  const [builtPack, setBuiltPack] = useState<MagicPitchPack | null>(null);
 
   const safeAudit = {
     ...DEFAULT_AUDIT,
@@ -81,14 +104,33 @@ export const PitchPackView: React.FC<PitchPackViewProps> = ({
     },
   };
 
-  const businessName = scanSummary?.target?.businessName || 'Target Business';
-  const keyword = scanSummary?.keyword || 'Emergency Service';
+  const businessName = propBusinessName || scanSummary?.target?.businessName || 'Target Business';
+  const keyword = scanSummary?.keyword || propCategory || 'Local Service';
+  const category = propCategory || keyword;
+  const city = propCity || 'Local Area';
   const totalNodes = scanSummary?.totalNodes || 25;
-  const avgRank = scanSummary?.averageRank ? scanSummary.averageRank.toFixed(1) : '11.4';
+  const avgRank = scanSummary?.averageRank ? scanSummary.averageRank.toFixed(1) : '8.4';
   const top3Percentage = scanSummary?.top3Percentage ?? 16.0;
 
   const comp1 = scanSummary?.dominantCompetitors?.[0]?.name || 'Apex Premier Solutions';
   const comp2 = scanSummary?.dominantCompetitors?.[1]?.name || 'Capital City Express Masters';
+
+  // Live preview of the Magic Pitch Pack synced to the active business
+  const activePack = useMemo(() => {
+    if (builtPack && builtPack.businessName === businessName && builtPack.keyword === keyword) {
+      return builtPack;
+    }
+    return buildMagicPitchPack({
+      businessName,
+      category,
+      city,
+      keyword,
+      scanId: scanSummary?.scanId || 'latest',
+      agencyName: branding.agencyName || 'GeoRank Growth Agency',
+      scanSummary,
+      audit: safeAudit,
+    });
+  }, [builtPack, businessName, category, city, keyword, scanSummary, branding.agencyName]);
 
   const copyToClipboard = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -96,214 +138,571 @@ export const PitchPackView: React.FC<PitchPackViewProps> = ({
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
+  // One-Click Magic Build: Generates & persists the Pitch Pack + Report link
+  const handleMagicBuild = async () => {
+    setIsBuilding(true);
+    try {
+      let resolvedScanId = scanSummary?.scanId || 'latest';
+
+      // Ensure the scan report is saved on the server so the embedded report link works
+      if (scanSummary && scanSummary.nodes && scanSummary.nodes.length > 0) {
+        try {
+          const scanSaveRes = await fetch('/api/scans/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              scanId: scanSummary.scanId,
+              businessName,
+              keyword,
+              center: scanSummary.center || { lat: 30.2672, lng: -97.7431 },
+              gridSize: scanSummary.gridSize || 5,
+              distanceStep: scanSummary.distanceStep || 1.0,
+              unit: scanSummary.unit || 'km',
+              scanSummary,
+              audit: safeAudit,
+            }),
+          });
+          if (scanSaveRes.ok) {
+            const scanData = await scanSaveRes.json();
+            if (scanData.scanId) resolvedScanId = scanData.scanId;
+          }
+        } catch {
+          // Proceed with existing scanId fallback
+        }
+      }
+
+      const freshPack = buildMagicPitchPack({
+        businessName,
+        category,
+        city,
+        keyword,
+        scanId: resolvedScanId,
+        reportUrl: `${window.location.origin}/reports/${resolvedScanId}?tier=full`,
+        agencyName: branding.agencyName || 'GeoRank Growth Agency',
+        scanSummary,
+        audit: safeAudit,
+      });
+
+      const res = await fetch('/api/pitch-packs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pitchPack: freshPack }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setBuiltPack(data.pitchPack || freshPack);
+        setPublishedUrl(data.pitchUrl || `${window.location.origin}/pitch/${freshPack.pitchId}`);
+      } else {
+        setBuiltPack(freshPack);
+        setPublishedUrl(`${window.location.origin}/pitch/${freshPack.pitchId}`);
+      }
+      setActiveTab('magic-pack');
+    } catch {
+      const fallbackUrl = `${window.location.origin}/pitch/${activePack.pitchId}`;
+      setPublishedUrl(fallbackUrl);
+    } finally {
+      setIsBuilding(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto p-4 sm:p-6 lg:p-8">
-      {/* Studio Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <span className="p-1.5 bg-amber-50 text-amber-600 rounded-lg">
-              <Sparkles className="w-4 h-4" />
-            </span>
-            <h1 className="text-lg font-bold text-slate-900 tracking-tight">
-              Agency Cold Outreach Studio &amp; Pitch Generator
-            </h1>
+      {/* Studio Header with 1-Click Magic Builder */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 p-5 sm:p-6 rounded-2xl border border-slate-800 shadow-lg text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center space-x-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
+            <Wand2 className="w-3 h-3" />
+            <span>1-Click Magic Pitch Pack Builder</span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Internal prospecting kit for <strong className="text-slate-800">{businessName}</strong> • Designed for outbound email, cold calls, and SMS outreach.
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight">
+            Client Pitch Pack &amp; Proposal Showcase for {businessName}
+          </h1>
+          <p className="text-xs text-slate-300">
+            Auto-builds a client-ready deck showcasing <strong>What We Do</strong>, <strong>What You Get</strong>, and the live <strong>Business Geo-Grid Report</strong>.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {onOpenClientReport && (
-            <button
-              onClick={onOpenClientReport}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer border border-slate-200"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-              <span>View Client Report</span>
-            </button>
-          )}
-
-          {onRegenerateAudit && (
-            <button
-              onClick={onRegenerateAudit}
-              disabled={isRegenerating}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer disabled:opacity-50 border border-slate-200"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>{isRegenerating ? 'Generating...' : 'Refresh AI Scripts'}</span>
-            </button>
-          )}
-
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
-            onClick={() => window.print()}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-xs hover:shadow-emerald-600/20 transition flex items-center space-x-1.5 cursor-pointer"
+            type="button"
+            onClick={handleMagicBuild}
+            disabled={isBuilding}
+            data-testid="magic-build-pitch-btn"
+            className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold shadow-md shadow-emerald-500/20 transition flex items-center space-x-2 cursor-pointer disabled:opacity-60"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print Pitch Pack</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Prospect Overview Pill */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-mono uppercase block">Prospect Business</span>
-          <span className="font-bold text-slate-900 text-xs sm:text-sm truncate block mt-0.5">
-            {businessName}
-          </span>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-mono uppercase block">Target Keyword</span>
-          <span className="font-bold text-slate-900 text-xs sm:text-sm truncate block mt-0.5">
-            {keyword}
-          </span>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-mono uppercase block">Average Grid Rank</span>
-          <span className="font-mono font-bold text-rose-600 text-xs sm:text-sm block mt-0.5">
-            #{avgRank} ({top3Percentage}% 3-Pack)
-          </span>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-mono uppercase block">Key Competitor Stealing Calls</span>
-          <span className="font-bold text-slate-900 text-xs sm:text-sm truncate block mt-0.5">
-            {comp1}
-          </span>
-        </div>
-      </div>
-
-      {/* 1. Personalized Cold Outreach Hook Box */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center space-x-2">
-            <Mail className="w-5 h-5 text-emerald-600" />
-            <div>
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                Personalized Cold Outreach Hook (Ready to Send)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Crafted to achieve high open rates and instant interest without sounding like spam.
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() =>
-              copyToClipboard(
-                `Subject: ${safeAudit.coldOutreachPitch.subjectLine}\n\n${safeAudit.coldOutreachPitch.emailBody}`,
-                'emailFull'
-              )
-            }
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer self-start sm:self-auto"
-          >
-            {copiedKey === 'emailFull' ? (
+            {isBuilding ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Copied Full Email</span>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Building Pitch Pack...</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy Cold Email</span>
+                <Wand2 className="w-4 h-4" />
+                <span>Magic Build Pitch Pack</span>
               </>
             )}
           </button>
-        </div>
 
-        {/* Subject Line Row */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono text-slate-400 uppercase font-bold">Subject Line</span>
+          {onOpenClientReport && (
             <button
-              onClick={() => copyToClipboard(safeAudit.coldOutreachPitch.subjectLine, 'subject')}
-              className="text-xs text-emerald-700 hover:text-emerald-800 font-medium flex items-center space-x-1 cursor-pointer"
+              type="button"
+              onClick={onOpenClientReport}
+              className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer border border-white/15"
             >
-              {copiedKey === 'subject' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-              <span>{copiedKey === 'subject' ? 'Copied' : 'Copy Subject'}</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Open Live Report</span>
             </button>
-          </div>
-          <div className="text-xs font-semibold text-slate-900 bg-slate-50 p-3 rounded-xl border border-slate-200">
-            {safeAudit.coldOutreachPitch.subjectLine}
-          </div>
-        </div>
+          )}
 
-        {/* Email Body */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono text-slate-400 uppercase font-bold">Email Body</span>
-            <button
-              onClick={() => copyToClipboard(safeAudit.coldOutreachPitch.emailBody, 'body')}
-              className="text-xs text-emerald-700 hover:text-emerald-800 font-medium flex items-center space-x-1 cursor-pointer"
-            >
-              {copiedKey === 'body' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-              <span>{copiedKey === 'body' ? 'Copied' : 'Copy Body'}</span>
-            </button>
-          </div>
-          <div className="text-xs text-slate-800 whitespace-pre-line bg-slate-50 p-4 rounded-xl border border-slate-200 leading-relaxed font-mono">
-            {safeAudit.coldOutreachPitch.emailBody}
-          </div>
-        </div>
-
-        {/* SMS & Voicemail Follow-up Script */}
-        <div className="space-y-1.5 pt-2 border-t border-slate-100">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono text-slate-400 uppercase font-bold">
-              30-Second Follow-up Voicemail / SMS Script
-            </span>
-            <button
-              onClick={() => copyToClipboard(safeAudit.coldOutreachPitch.smsOrVoicemailScript, 'sms')}
-              className="text-xs text-emerald-700 hover:text-emerald-800 font-medium flex items-center space-x-1 cursor-pointer"
-            >
-              {copiedKey === 'sms' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-              <span>{copiedKey === 'sms' ? 'Copied' : 'Copy Script'}</span>
-            </button>
-          </div>
-          <p className="text-xs text-slate-700 italic bg-amber-50/60 p-3.5 rounded-xl border border-amber-200/80">
-            &quot;{safeAudit.coldOutreachPitch.smsOrVoicemailScript}&quot;
-          </p>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer border border-white/15"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print / PDF</span>
+          </button>
         </div>
       </div>
 
-      {/* 2. Phone Call Talking Points & Objection Crushing */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-        <div className="flex items-center space-x-2 text-slate-900 border-b border-slate-100 pb-3">
-          <Phone className="w-5 h-5 text-blue-600" />
-          <h2 className="text-sm font-bold uppercase tracking-wider">
-            Cold Call Strategy &amp; Live Phone Script
-          </h2>
+      {/* Published Shareable Link Banner */}
+      {publishedUrl && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-200">
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <Share2 className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-emerald-950">
+                Magic Pitch Pack Ready to Share!
+              </div>
+              <div className="text-[11px] text-emerald-700 font-mono truncate">
+                {publishedUrl}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => copyToClipboard(publishedUrl, 'pitch-url')}
+              className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer"
+            >
+              {copiedKey === 'pitch-url' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Copied Link</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+            <a
+              href={publishedUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5"
+            >
+              <span>Preview Client View</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Mode Switcher Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => setActiveTab('magic-pack')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center space-x-1.5 ${
+              activeTab === 'magic-pack'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Magic Pitch Showcase (What We Do &amp; Get)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('scripts')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center space-x-1.5 ${
+              activeTab === 'scripts'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Mail className="w-3.5 h-3.5 text-blue-600" />
+            <span>Outreach Scripts &amp; Objections</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-            <span className="font-bold text-emerald-800 uppercase text-[10px] tracking-wide block">
-              1. The Pattern Interrupt (Opening)
-            </span>
-            <p className="text-slate-700 leading-relaxed">
-              &quot;Hey [Owner Name], this is {branding.agencyName}. I know you weren&apos;t expecting my call—I pulled up your Google Maps geo-grid for {keyword} in town and noticed something surprising about your 1-mile drop-off.&quot;
-            </p>
-          </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => copyToClipboard(formatPitchPackAsMarkdown(activePack), 'md-pack')}
+            className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer"
+          >
+            {copiedKey === 'md-pack' ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Copied Markdown</span>
+              </>
+            ) : (
+              <>
+                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                <span>Copy Pitch as Markdown</span>
+              </>
+            )}
+          </button>
 
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-            <span className="font-bold text-amber-800 uppercase text-[10px] tracking-wide block">
-              2. The Competitor Intercept (Hook)
-            </span>
-            <p className="text-slate-700 leading-relaxed">
-              &quot;Right around your shop you rank #1, but starting just 1 mile east, {comp1} and {comp2} take 80% of the customer calls because your profile has zero sub-service landing pages.&quot;
-            </p>
-          </div>
-
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-            <span className="font-bold text-blue-800 uppercase text-[10px] tracking-wide block">
-              3. The Low-Friction Close (Offer)
-            </span>
-            <p className="text-slate-700 leading-relaxed">
-              &quot;I have the visual 25-pin heatmap map ready. Can I text or email you the direct link right now so you can see where you&apos;re leaking calls?&quot;
-            </p>
-          </div>
+          {onRegenerateAudit && (
+            <button
+              type="button"
+              onClick={onRegenerateAudit}
+              disabled={isRegenerating}
+              className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>{isRegenerating ? 'Refreshing...' : 'Refresh AI Copy'}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* TAB 1: MAGIC PITCH SHOWCASE */}
+      {activeTab === 'magic-pack' && (
+        <div className="space-y-6">
+          {/* Section 1: Business Audit Report Snapshot */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
+                  Part 1 • Live Business Visibility Report
+                </span>
+                <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+                  {activePack.headline}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {activePack.subheadline}
+                </p>
+              </div>
+              {onOpenClientReport && (
+                <button
+                  type="button"
+                  onClick={onOpenClientReport}
+                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+                >
+                  <span>View Full Interactive Report</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+                <span className="text-[10px] text-slate-400 font-mono uppercase block">Target Keyword</span>
+                <span className="font-bold text-slate-900 text-sm truncate block mt-0.5">
+                  {activePack.keyword}
+                </span>
+              </div>
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+                <span className="text-[10px] text-slate-400 font-mono uppercase block">Avg Geo-Grid Rank</span>
+                <span className="font-bold text-slate-900 text-sm font-mono block mt-0.5">
+                  #{activePack.reportSnapshot.averageRank} ({activePack.reportSnapshot.totalNodes} pins)
+                </span>
+              </div>
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+                <span className="text-[10px] text-slate-400 font-mono uppercase block">Google 3-Pack Share</span>
+                <span
+                  className={`font-bold text-sm font-mono block mt-0.5 ${
+                    activePack.reportSnapshot.top3Percentage < 30 ? 'text-rose-600' : 'text-emerald-600'
+                  }`}
+                >
+                  {activePack.reportSnapshot.top3Percentage}% In-Pack
+                </span>
+              </div>
+              <div className="bg-rose-50/70 p-3.5 rounded-xl border border-rose-200/70">
+                <span className="text-[10px] text-rose-500 font-mono uppercase block">Recoverable Opportunity</span>
+                <span className="font-bold text-rose-700 text-sm font-mono block mt-0.5">
+                  ${activePack.reportSnapshot.estimatedMonthlyLeak.toLocaleString()}/mo
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2 bg-slate-50/80 border border-slate-200/70 rounded-xl p-4 space-y-2">
+                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Target className="w-4 h-4 text-emerald-600" />
+                  <span>Diagnostic Finding</span>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {activePack.problemStatement}
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {activePack.reportSnapshot.missedRevenueEstimate}
+                </p>
+              </div>
+
+              <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-4 space-y-2.5">
+                <div className="text-xs font-bold text-slate-800">Top Competitors Capturing Calls</div>
+                <div className="space-y-2">
+                  {activePack.reportSnapshot.dominantCompetitors.slice(0, 3).map((comp, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between text-xs bg-white px-2.5 py-2 rounded-lg border border-slate-200/60"
+                    >
+                      <span className="font-semibold text-slate-800 truncate pr-2">
+                        #{idx + 1} {comp.name}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
+                        {comp.top3SharePercent}% Pack
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: What We Do */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">
+                Part 2 • What We Do
+              </span>
+              <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+                Our 4-Pillar Local Growth &amp; Map Dominance Engine
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Everything we execute behind the scenes to push {businessName} into the Google Maps Top 3 across {city}.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {activePack.whatWeDo.map((pillar) => (
+                <div
+                  key={pillar.id}
+                  className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-emerald-50/30 hover:border-emerald-200 transition space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                      {pillar.badge}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      {pillar.impactMetric}
+                    </span>
+                  </div>
+                  <h3 className="font-bold text-slate-900 text-sm">{pillar.title}</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">{pillar.summary}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Section 3: What You Get + 90-Day Roadmap */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Deliverables */}
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+                  Part 3 • What You Get
+                </span>
+                <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+                  Included Deliverables &amp; Value Stack
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {activePack.whatYouGet.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-xl border border-slate-200/70 bg-slate-50/60 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center space-x-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <h4 className="font-bold text-slate-900 text-xs">{item.title}</h4>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{item.description}</p>
+                    <div className="flex items-center justify-between pt-1 text-[10px] font-mono">
+                      <span className="text-slate-500">{item.cadence}</span>
+                      <span className="font-bold text-emerald-700">{item.includedValue}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 90-Day Roadmap */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600">
+                  Execution Timeline
+                </span>
+                <h2 className="text-lg font-bold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-amber-600" />
+                  <span>90-Day Rollout</span>
+                </h2>
+              </div>
+
+              <div className="space-y-3">
+                {activePack.roadmap.map((phase) => (
+                  <div
+                    key={phase.phase}
+                    className="p-3.5 rounded-xl border border-slate-200/70 bg-slate-50/60 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-900">{phase.phase}: {phase.title}</span>
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold shrink-0">
+                        {phase.timeframe}
+                      </span>
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-slate-600">
+                      {phase.bullets.map((b, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-emerald-600 font-bold">•</span>
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: COLD OUTREACH SCRIPTS & OBJECTIONS */}
+      {activeTab === 'scripts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Email Pitch Card */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs flex flex-col justify-between space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
+                    <Mail className="w-4 h-4" />
+                  </span>
+                  <h3 className="font-bold text-slate-900 text-sm">Personalized Cold Email Hook</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      `Subject: ${activePack.outreachScripts.subjectLine}\n\n${activePack.outreachScripts.emailBody}`,
+                      'email'
+                    )
+                  }
+                  className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg flex items-center space-x-1 transition cursor-pointer"
+                >
+                  {copiedKey === 'email' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Email</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
+                <span className="text-[10px] font-mono uppercase text-slate-400 block mb-0.5">
+                  Subject Line:
+                </span>
+                <p className="text-xs font-bold text-slate-900">
+                  {activePack.outreachScripts.subjectLine}
+                </p>
+              </div>
+
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/70 font-sans text-xs text-slate-700 whitespace-pre-wrap leading-relaxed min-h-[180px]">
+                {activePack.outreachScripts.emailBody}
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-400 flex items-center space-x-1.5 pt-2 border-t border-slate-100">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>Includes direct link to their live Pitch Pack &amp; Geo-Grid Report.</span>
+            </div>
+          </div>
+
+          {/* Right Column: SMS/Voicemail + Talking Points */}
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <span className="p-1.5 bg-purple-50 text-purple-600 rounded-lg">
+                    <Phone className="w-4 h-4" />
+                  </span>
+                  <h3 className="font-bold text-slate-900 text-sm">30-Second Voicemail &amp; SMS Drop</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(activePack.outreachScripts.smsOrVoicemailScript, 'sms')}
+                  className="text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 px-3 py-1.5 rounded-lg flex items-center space-x-1 transition cursor-pointer"
+                >
+                  {copiedKey === 'sms' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Script</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/70 text-xs text-slate-700 leading-relaxed italic">
+                &quot;{activePack.outreachScripts.smsOrVoicemailScript}&quot;
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+              <div className="flex items-center space-x-2">
+                <span className="p-1.5 bg-emerald-50 text-emerald-700 rounded-lg">
+                  <ShieldCheck className="w-4 h-4" />
+                </span>
+                <h3 className="font-bold text-slate-900 text-sm">Sales Call Objection Handling</h3>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                  <div className="font-bold text-slate-800 mb-1">
+                    &quot;We already rank #1 when I search on my own phone.&quot;
+                  </div>
+                  <p className="text-slate-600 leading-relaxed">
+                    <strong>Rebuttal:</strong> &quot;Google personalizes results around your GPS coordinates. At your shop you rank #1, but {totalNodes > 9 ? '2 miles out' : 'across town'} your average rank drops to #{avgRank} where {comp1} and {comp2} capture the 3-pack.&quot;
+                  </p>
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                  <div className="font-bold text-slate-800 mb-1">
+                    &quot;We get all our jobs from word of mouth.&quot;
+                  </div>
+                  <p className="text-slate-600 leading-relaxed">
+                    <strong>Rebuttal:</strong> &quot;Word of mouth is great, and when people refer you, the first thing prospects do is search Google Maps. Right now {comp1} has higher 3-pack visibility across {100 - top3Percentage}% of your area.&quot;
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

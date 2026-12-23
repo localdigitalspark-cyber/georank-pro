@@ -17,6 +17,10 @@ import {
   CreditCard,
   Building2,
   Check,
+  Bot,
+  Copy,
+  Terminal,
+  Sparkles,
 } from 'lucide-react';
 
 export interface IntegrationsViewProps {
@@ -47,6 +51,65 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
 
   // Stripe Billing Integration State
   const [stripeConnected, setStripeConnected] = useState(true);
+
+  // MCP & AI Assistants (ChatGPT / Claude / Gemini) State
+  const [activeAiTab, setActiveAiTab] = useState<'chatgpt' | 'claude' | 'gemini'>('chatgpt');
+  const [copiedAiKey, setCopiedAiKey] = useState<string | null>(null);
+  const [mcpTestState, setMcpTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
+  const [mcpToolsCount, setMcpToolsCount] = useState<number>(7);
+
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://georank-pro.onrender.com';
+  const sseUrl = `${origin}/sse`;
+  const openApiUrl = `${origin}/api/v1/agent/openapi.json`;
+  const toolsCatalogUrl = `${origin}/api/v1/agent/tools`;
+
+  const claudeDesktopConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'georank-pro': {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', sseUrl],
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const geminiSettingsConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'georank-pro': {
+          httpUrl: sseUrl,
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const copyAiSnippet = (text: string, key: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedAiKey(key);
+    setTimeout(() => setCopiedAiKey(null), 2000);
+  };
+
+  const handleTestMcpConnection = async () => {
+    setMcpTestState('testing');
+    try {
+      const res = await fetch('/api/v1/agent/tools');
+      if (res.ok) {
+        const data = await res.json();
+        setMcpToolsCount(Array.isArray(data.tools) ? data.tools.length : 7);
+        setMcpTestState('ok');
+      } else {
+        setMcpTestState('error');
+      }
+    } catch {
+      setMcpTestState('error');
+    }
+  };
 
   const handleTestDataForSeo = () => {
     setIsTestingDataForSeo(true);
@@ -86,10 +149,209 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
               Platform Integrations &amp; API Gateways
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Connect real-time SERP providers, CRM webhooks, Google Business Profiles, and payment processors.
+              Connect AI assistants (ChatGPT, Claude, Gemini), real-time SERP providers, CRM webhooks, and payment processors.
             </p>
           </div>
         </div>
+      </div>
+
+      {/* AI Assistants, MCP & Agentic API Hub (ChatGPT, Claude, Gemini) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+              <Bot className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                  MCP &amp; AI Assistant Integrations (ChatGPT • Claude • Gemini)
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                  {mcpToolsCount} Tools Live
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Run geo-grid scans, resolve businesses, build Magic Pitch Packs, and dispatch leads directly from your AI chats.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleTestMcpConnection}
+            disabled={mcpTestState === 'testing'}
+            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+          >
+            {mcpTestState === 'testing' ? (
+              <>
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Testing MCP/API...</span>
+              </>
+            ) : mcpTestState === 'ok' ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Verified ({mcpToolsCount} Tools Ready)</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Test Live MCP &amp; API</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Provider Selector Tabs */}
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'chatgpt', label: 'ChatGPT (Custom GPT & MCP)' },
+            { id: 'claude', label: 'Claude (Desktop & Remote MCP)' },
+            { id: 'gemini', label: 'Gemini (CLI & Function Calling)' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveAiTab(tab.id as 'chatgpt' | 'claude' | 'gemini')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                activeAiTab === tab.id
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* ChatGPT Panel */}
+        {activeAiTab === 'chatgpt' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">1. ChatGPT Custom GPT Actions (OpenAPI 3.1)</span>
+                <button
+                  type="button"
+                  onClick={() => copyAiSnippet(openApiUrl, 'openapi')}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedAiKey === 'openapi' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedAiKey === 'openapi' ? 'Copied' : 'Copy URL'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-800 break-all">
+                {openApiUrl}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                In ChatGPT: go to <strong>Explore GPTs → Create → Configure → Create new action → Import from URL</strong> and paste the link above.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">2. ChatGPT MCP Connector URL (SSE)</span>
+                <button
+                  type="button"
+                  onClick={() => copyAiSnippet(sseUrl, 'chatgpt-sse')}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedAiKey === 'chatgpt-sse' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedAiKey === 'chatgpt-sse' ? 'Copied' : 'Copy SSE'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-800 break-all">
+                {sseUrl}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Supports `resolve_business`, `run_geogrid_scan`, `generate_prospecting_audit`, `build_magic_pitch_pack`, and `push_lead_to_webhook`.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Claude Panel */}
+        {activeAiTab === 'claude' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">1. Claude Remote MCP / Custom Connector (SSE)</span>
+                <button
+                  type="button"
+                  onClick={() => copyAiSnippet(sseUrl, 'claude-sse')}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedAiKey === 'claude-sse' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedAiKey === 'claude-sse' ? 'Copied' : 'Copy URL'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-800 break-all">
+                {sseUrl}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                In Claude Settings → Connectors → Add Custom Connector, paste this SSE URL. If `AGENT_API_KEY` is set, include `Authorization: Bearer &lt;key&gt;`.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">2. Claude Desktop (`claude_desktop_config.json`)</span>
+                <button
+                  type="button"
+                  onClick={() => copyAiSnippet(claudeDesktopConfig, 'claude-json')}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedAiKey === 'claude-json' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedAiKey === 'claude-json' ? 'Copied' : 'Copy JSON'}</span>
+                </button>
+              </div>
+              <pre className="font-mono text-[11px] bg-slate-900 text-emerald-300 rounded-lg p-3 overflow-x-auto">
+                {claudeDesktopConfig}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Gemini Panel */}
+        {activeAiTab === 'gemini' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">1. Gemini CLI / Antigravity MCP Config (`settings.json`)</span>
+                <button
+                  type="button"
+                  onClick={() => copyAiSnippet(geminiSettingsConfig, 'gemini-json')}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedAiKey === 'gemini-json' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedAiKey === 'gemini-json' ? 'Copied' : 'Copy JSON'}</span>
+                </button>
+              </div>
+              <pre className="font-mono text-[11px] bg-slate-900 text-emerald-300 rounded-lg p-3 overflow-x-auto">
+                {geminiSettingsConfig}
+              </pre>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">2. Gemini Function Calling / REST Tool Catalog</span>
+                <button
+                  type="button"
+                  onClick={() => copyAiSnippet(toolsCatalogUrl, 'gemini-tools')}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedAiKey === 'gemini-tools' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedAiKey === 'gemini-tools' ? 'Copied' : 'Copy URL'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-800 break-all">
+                {toolsCatalogUrl}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Returns JSON Schema tool definitions for all {mcpToolsCount} GeoRank Pro tools, ready for Gemini API `functionDeclarations` or custom agents.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Integrations Grid */}

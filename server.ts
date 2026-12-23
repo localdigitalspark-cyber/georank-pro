@@ -20,6 +20,8 @@ import { generateGeoGrid } from './src/lib/geo/grid-generator.ts';
 import { buildInitialKeywordScanCache } from './src/lib/geo/keyword-scans.ts';
 import { scanGridNode, summarizeGridScan, isDataForSeoConfigured } from './src/lib/serp/adapter.ts';
 import { saveScan, getScan, listScans, getScansForBusiness, deleteScansForBusiness } from './src/lib/storage/scan-store.ts';
+import { savePitchPack, getPitchPack, listPitchPacks } from './src/lib/storage/pitch-store.ts';
+import { buildMagicPitchPack } from './src/lib/pitch/magic-pitch-builder.ts';
 import { computeSequentialKeywordDeltas } from './src/lib/tracking/ranking-delta.ts';
 import {
   saveProspectEvent,
@@ -58,6 +60,7 @@ import {
   createShareableReportOp,
   buildLocalizedLandingPagesOp,
   pushLeadToWebhookOp,
+  buildMagicPitchPackOp,
 } from './src/lib/agent/operations.ts';
 import {
   handleMcpSseConnection,
@@ -1525,6 +1528,243 @@ app.post('/api/v1/agent/webhook-dispatch', agentAuthMiddleware, async (req: Requ
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'Webhook dispatch failed' });
   }
+});
+
+// 8. One-Click Magic Pitch Pack Builder (Agentic API)
+app.post('/api/v1/agent/pitch-pack', agentAuthMiddleware, (req: Request, res: Response) => {
+  try {
+    const result = buildMagicPitchPackOp(req.body);
+    res.json({ success: true, ...result, data: result });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err?.message || 'Magic pitch pack generation failed' });
+  }
+});
+
+// 9. OpenAPI 3.1.0 Schema for ChatGPT Custom GPT Actions & External Agents
+app.get('/api/v1/agent/openapi.json', (req: Request, res: Response) => {
+  const host = req.get('host') || 'georank-pro.onrender.com';
+  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+  const serverUrl = `${protocol}://${host}`;
+
+  res.json({
+    openapi: '3.1.0',
+    info: {
+      title: 'GeoRank Pro Agent & MCP API',
+      version: '1.0.0',
+      description:
+        'Programmatic Local SEO Geo-Grid Scanner, Business Resolver, AI Audit & Magic Pitch Pack Builder for ChatGPT, Claude, and Gemini.',
+    },
+    servers: [{ url: serverUrl }],
+    paths: {
+      '/api/v1/agent/resolve': {
+        post: {
+          operationId: 'resolveBusiness',
+          summary: 'Resolve business name and city/postcode to coordinates and Place ID',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['query'],
+                  properties: {
+                    query: { type: 'string' },
+                    targetTownOrPostcode: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Resolved business details' } },
+        },
+      },
+      '/api/v1/agent/scan': {
+        post: {
+          operationId: 'runGeogridScan',
+          summary: 'Run a 3x3, 5x5, 7x7, or 9x9 Google Maps geo-grid rank scan',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['businessName', 'keyword', 'lat', 'lng'],
+                  properties: {
+                    businessName: { type: 'string' },
+                    keyword: { type: 'string' },
+                    lat: { type: 'number' },
+                    lng: { type: 'number' },
+                    gridSize: { type: 'integer', enum: [3, 5, 7, 9], default: 5 },
+                    distanceStep: { type: 'number', default: 1.0 },
+                    unit: { type: 'string', enum: ['km', 'mi'], default: 'km' },
+                    mode: { type: 'string', enum: ['mock', 'live'], default: 'mock' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Geo-grid scan KPIs and summary' } },
+        },
+      },
+      '/api/v1/agent/audit': {
+        post: {
+          operationId: 'generateProspectingAudit',
+          summary: 'Generate AI prospecting audit, missed revenue estimate, and outreach scripts',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['businessName', 'category', 'averageRank', 'top3Percentage', 'dominantCompetitors'],
+                  properties: {
+                    scanId: { type: 'string' },
+                    businessName: { type: 'string' },
+                    category: { type: 'string' },
+                    averageRank: { type: 'number' },
+                    top3Percentage: { type: 'number' },
+                    dominantCompetitors: { type: 'array', items: { type: 'object' } },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Structured audit and outreach pitch' } },
+        },
+      },
+      '/api/v1/agent/pitch-pack': {
+        post: {
+          operationId: 'buildMagicPitchPack',
+          summary: 'Build a complete client-ready Magic Pitch Pack with What We Do, What You Get, and live report link',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['businessName'],
+                  properties: {
+                    businessName: { type: 'string' },
+                    category: { type: 'string' },
+                    city: { type: 'string' },
+                    keyword: { type: 'string' },
+                    agencyName: { type: 'string' },
+                    scanId: { type: 'string' },
+                    averageRank: { type: 'number' },
+                    top3Percentage: { type: 'number' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Magic Pitch Pack with shareable URL' } },
+        },
+      },
+      '/api/v1/agent/export-pages': {
+        post: {
+          operationId: 'buildLocalizedLandingPages',
+          summary: 'Generate localized SEO landing pages with LocalBusiness JSON-LD schema',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['businessName', 'category', 'primaryCity', 'nearbyTowns'],
+                  properties: {
+                    businessName: { type: 'string' },
+                    category: { type: 'string' },
+                    primaryCity: { type: 'string' },
+                    nearbyTowns: { type: 'array', items: { type: 'string' } },
+                    phone: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Generated HTML landing pages' } },
+        },
+      },
+      '/api/v1/agent/webhook-dispatch': {
+        post: {
+          operationId: 'pushLeadToWebhook',
+          summary: 'Dispatch prospect lead and audit URL to GoHighLevel, Zapier, or Make.com',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['webhookUrl', 'businessName', 'auditUrl', 'missedMonthlyRevenue'],
+                  properties: {
+                    webhookUrl: { type: 'string' },
+                    businessName: { type: 'string' },
+                    phone: { type: 'string' },
+                    email: { type: 'string' },
+                    auditUrl: { type: 'string' },
+                    missedMonthlyRevenue: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Webhook dispatch result' } },
+        },
+      },
+    },
+  });
+});
+
+/**
+ * Magic Pitch Pack Builder Persistence API
+ */
+app.post('/api/pitch-packs', (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const pack = body.pitchPack
+      ? body.pitchPack
+      : buildMagicPitchPack({
+          businessName: body.businessName || 'Target Business',
+          category: body.category,
+          city: body.city,
+          keyword: body.keyword,
+          scanId: body.scanId,
+          reportUrl: body.reportUrl,
+          agencyName: body.agencyName,
+          scanSummary: body.scanSummary,
+          audit: body.audit,
+        });
+
+    const saved = savePitchPack(pack);
+    const host = req.get('host') || 'localhost:3000';
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    const pitchUrl = `${protocol}://${host}/pitch/${saved.pitchId}`;
+
+    res.json({
+      success: true,
+      pitchId: saved.pitchId,
+      pitchUrl,
+      pitchPack: saved,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed saving pitch pack' });
+  }
+});
+
+app.get('/api/pitch-packs', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    pitchPacks: listPitchPacks(),
+  });
+});
+
+app.get('/api/pitch-packs/:pitchId', (req: Request, res: Response) => {
+  const pitchId = (req.params.pitchId as string) || 'latest';
+  const pack = getPitchPack(pitchId);
+  if (!pack) {
+    return res.status(404).json({ success: false, error: 'Pitch pack not found' });
+  }
+  res.json({ success: true, pitchPack: pack });
 });
 
 // Vite middleware mounting for SPA dev server

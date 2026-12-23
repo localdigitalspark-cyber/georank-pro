@@ -19,6 +19,7 @@ import {
   createShareableReportOp,
   buildLocalizedLandingPagesOp,
   pushLeadToWebhookOp,
+  buildMagicPitchPackOp,
 } from '../lib/agent/operations.ts';
 
 /**
@@ -330,6 +331,45 @@ export function createMcpServer(): McpServer {
     }
   );
 
+  // 7. build_magic_pitch_pack
+  server.tool(
+    'build_magic_pitch_pack',
+    'Generates and persists a complete client-ready Magic Pitch Pack showcasing What We Do, What You Get, 90-day roadmap, and the live business audit report URL.',
+    {
+      businessName: z.string().describe('Target business name'),
+      category: z.string().optional().describe('Service category or niche'),
+      city: z.string().optional().describe('Target city or service area'),
+      keyword: z.string().optional().describe('Primary target keyword'),
+      agencyName: z.string().optional().describe('Your agency brand name'),
+      scanId: z.string().optional().describe('Optional existing scan ID to link report'),
+      averageRank: z.number().optional().describe('Average rank across grid'),
+      top3Percentage: z.number().optional().describe('Percentage of pins in Top 3 Pack'),
+    },
+    async (args) => {
+      try {
+        const result = buildMagicPitchPackOp(args);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      } catch (err: any) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Error building magic pitch pack: ${err?.message || String(err)}`,
+            },
+          ],
+        };
+      }
+    }
+  );
+
   return server;
 }
 
@@ -608,6 +648,34 @@ export function getAgentToolsCatalog() {
         properties: {
           success: { type: 'boolean' },
           statusCode: { type: 'number' },
+        },
+      },
+    },
+    {
+      name: 'build_magic_pitch_pack',
+      description:
+        'Builds a complete client-ready Magic Pitch Pack showcasing What We Do, What You Get, 90-day roadmap, and the live business audit report.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          businessName: { type: 'string' },
+          category: { type: 'string' },
+          city: { type: 'string' },
+          keyword: { type: 'string' },
+          agencyName: { type: 'string' },
+          scanId: { type: 'string' },
+          averageRank: { type: 'number' },
+          top3Percentage: { type: 'number' },
+        },
+        required: ['businessName'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          pitchId: { type: 'string' },
+          pitchUrl: { type: 'string' },
+          reportUrl: { type: 'string' },
+          pitchPack: { type: 'object' },
         },
       },
     },

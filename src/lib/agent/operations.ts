@@ -22,10 +22,12 @@ import {
   buildAuditPrompt,
 } from '../ai/audit-generator.ts';
 import { saveScan } from '../storage/scan-store.ts';
+import { savePitchPack } from '../storage/pitch-store.ts';
+import { buildMagicPitchPack } from '../pitch/magic-pitch-builder.ts';
 import {
   generatePageHtml,
-  BusinessProfile,
-  PageItem,
+  type BusinessProfile,
+  type PageItem,
 } from '../builder/site-generator.ts';
 
 // ==========================================
@@ -426,4 +428,58 @@ export async function pushLeadToWebhookOp(input: PushLeadToWebhookInput) {
       error: err instanceof Error ? err.message : 'Failed to dispatch webhook',
     };
   }
+}
+
+export const BuildMagicPitchPackSchema = z.object({
+  businessName: z.string().describe('Target business name'),
+  category: z.string().optional().describe('Service category or niche'),
+  city: z.string().optional().describe('City or service area'),
+  keyword: z.string().optional().describe('Primary target keyword'),
+  agencyName: z.string().optional().describe('Your agency brand name'),
+  scanId: z.string().optional().describe('Optional existing scan ID to link report'),
+  averageRank: z.number().optional().describe('Average rank across grid'),
+  top3Percentage: z.number().optional().describe('Percentage of pins in Top 3 Pack'),
+  redZonePercentage: z.number().optional().describe('Percentage of pins in Red Zone'),
+});
+
+export type BuildMagicPitchPackInput = z.infer<typeof BuildMagicPitchPackSchema>;
+
+/**
+ * 7. build_magic_pitch_pack
+ */
+export function buildMagicPitchPackOp(input: BuildMagicPitchPackInput) {
+  const validated = BuildMagicPitchPackSchema.parse(input);
+  const baseUrl =
+    process.env.RENDER_EXTERNAL_URL ||
+    process.env.PUBLIC_URL ||
+    `http://localhost:${process.env.PORT || 3000}`;
+
+  const pack = buildMagicPitchPack({
+    businessName: validated.businessName,
+    category: validated.category,
+    city: validated.city,
+    keyword: validated.keyword,
+    agencyName: validated.agencyName,
+    scanId: validated.scanId,
+    reportUrl: `${baseUrl}/reports/${validated.scanId || 'latest'}?tier=full`,
+    scanSummary:
+      validated.averageRank !== undefined || validated.top3Percentage !== undefined
+        ? {
+            scanId: validated.scanId || 'latest',
+            keyword: validated.keyword || validated.category || 'Local Service',
+            averageRank: validated.averageRank ?? 8.4,
+            top3Percentage: validated.top3Percentage ?? 16.0,
+            redZonePercentage: validated.redZonePercentage ?? 44.0,
+          }
+        : undefined,
+  });
+
+  savePitchPack(pack);
+
+  return {
+    pitchId: pack.pitchId,
+    pitchUrl: `${baseUrl}/pitch/${pack.pitchId}`,
+    reportUrl: pack.reportUrl,
+    pitchPack: pack,
+  };
 }

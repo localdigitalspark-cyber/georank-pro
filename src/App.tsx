@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import DashboardPage from './app/page.tsx';
 import { ReportPage } from './app/reports/[scanId]/page.tsx';
 import { PreviewPage } from './app/preview/[businessSlug]/page.tsx';
+import { PublicPitchPage } from './app/pitch/[pitchId]/page.tsx';
 import { BrandingProvider } from './lib/context/BrandingContext.tsx';
 
 export default function App() {
@@ -40,6 +41,15 @@ export default function App() {
     ? currentPath.replace(/^\/preview\/?/, '').split('?')[0].replace(/\/$/, '') || 'demo'
     : '';
 
+  // Determine if URL is a public pitch pack route: /pitch, /pitch/:pitchId
+  const isPitchRoute =
+    currentPath === '/pitch' ||
+    currentPath.startsWith('/pitch/') ||
+    currentPath.startsWith('/pitch?');
+  const pitchId = isPitchRoute
+    ? currentPath.replace(/^\/pitch\/?/, '').split('?')[0].replace(/\/$/, '') || 'latest'
+    : '';
+
   return (
     <BrandingProvider>
       <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-slate-50 text-slate-800">
@@ -54,6 +64,14 @@ export default function App() {
         ) : isPreviewRoute ? (
           <PreviewPage
             businessSlug={businessSlug}
+            onBackToDashboard={() => {
+              window.history.pushState({}, '', '/');
+              setCurrentPath('/');
+            }}
+          />
+        ) : isPitchRoute ? (
+          <PublicPitchPage
+            pitchId={pitchId}
             onBackToDashboard={() => {
               window.history.pushState({}, '', '/');
               setCurrentPath('/');
