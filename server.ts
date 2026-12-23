@@ -993,11 +993,75 @@ app.get(['/api/scans/:scanId', '/api/scans'], (req: Request, res: Response) => {
 
   let scan = getScan(scanId);
 
-  // 1. Try finding by business slug if formatted as business-[slug]
+  // 1. Try finding by business slug if formatted as business-[slug] or token match in scanId
   if (!scan && scanId.startsWith('business-')) {
     const slug = scanId.replace(/^business-/, '').replace(/-/g, ' ').toLowerCase();
     const all = listScans(50);
     scan = all.find((s) => s.businessName.toLowerCase().includes(slug)) || null;
+  }
+
+  // 1b. Match scanId tokens (e.g. scan_chiropractor_austin_...) against stored scans or businesses
+  if (!scan && scanId && scanId !== 'latest' && scanId !== 'default_scan') {
+    const tokens = scanId
+      .toLowerCase()
+      .replace(/^scan_/, '')
+      .split(/[_\-\s]+/)
+      .filter((t) => t.length > 2 && !/^\d+$/.test(t));
+
+    if (tokens.length > 0) {
+      const allScans = listScans(50);
+      scan =
+        allScans.find((s) => {
+          const hay = `${s.businessName} ${s.keyword}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        }) ||
+        allScans.find((s) => {
+          const hay = `${s.businessName} ${s.keyword}`.toLowerCase();
+          return tokens.some((t) => hay.includes(t));
+        }) ||
+        null;
+
+      if (!scan) {
+        const businesses = listBusinesses();
+        const matchedBiz =
+          businesses.find((b) => {
+            const hay = `${b.name} ${b.category} ${b.keyword} ${b.city || ''} ${b.address}`.toLowerCase();
+            return tokens.every((t) => hay.includes(t));
+          }) ||
+          businesses.find((b) => {
+            const hay = `${b.name} ${b.category} ${b.keyword} ${b.city || ''} ${b.address}`.toLowerCase();
+            return tokens.some((t) => hay.includes(t));
+          });
+
+        if (matchedBiz) {
+          const initialCache = buildInitialKeywordScanCache({
+            businessName: matchedBiz.name,
+            category: matchedBiz.category,
+            initialKeyword: matchedBiz.keyword || matchedBiz.category,
+            center: { lat: matchedBiz.lat, lng: matchedBiz.lng },
+            gridSize: 5,
+            distanceStep: 1.0,
+            unit: 'km',
+          });
+          const entry = initialCache[matchedBiz.keyword] || Object.values(initialCache)[0];
+          if (entry) {
+            scan = {
+              scanId,
+              businessId: matchedBiz.id,
+              createdAt: new Date().toISOString(),
+              businessName: matchedBiz.name,
+              keyword: matchedBiz.keyword || matchedBiz.category,
+              center: { lat: matchedBiz.lat, lng: matchedBiz.lng },
+              gridSize: 5,
+              distanceStep: 1.0,
+              unit: 'km',
+              scanSummary: entry.summary,
+              audit: entry.audit,
+            };
+          }
+        }
+      }
+    }
   }
 
   // 2. Fallback to latest stored scan
